@@ -4,6 +4,7 @@ use std::hash::{Hash, Hasher};
 pub struct Key {
     pub month: String,     // "YYYY-MM"
     pub eco_group: String, // e.g., B20, C00, E60, U00
+    pub speed: &'static str, // "bullet", "blitz", ...
     pub w_bucket: u16,     // lower bound of bucket (e.g., 2200)
     pub b_bucket: u16,
 }
@@ -11,6 +12,7 @@ pub struct Key {
 impl PartialEq for Key {
     fn eq(&self, other: &Self) -> bool {
         self.month == other.month
+            && self.speed == other.speed
             && self.eco_group == other.eco_group
             && self.w_bucket == other.w_bucket
             && self.b_bucket == other.b_bucket
@@ -18,6 +20,7 @@ impl PartialEq for Key {
 }
 impl Hash for Key {
     fn hash<H: Hasher>(&self, state: &mut H) {
+        self.speed.hash(state);
         self.month.hash(state);
         self.eco_group.hash(state);
         self.w_bucket.hash(state);
