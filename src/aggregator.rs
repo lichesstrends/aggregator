@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::model::{Counter, Key};
 use crate::pgn::{
     elo_bucket_with_size, is_game_start, month_from_headers, eco_group_from_headers, parse_elo,
-    parse_headers, result_from_headers,
+    parse_headers, result_from_headers, speed_from_headers,
 };
 
 pub type AggMap = HashMap<Key, Counter>;
@@ -78,6 +78,7 @@ fn process_game_into_map(game_lines: &[String], map: &mut AggMap, cfg: &Config) 
     let key = Key {
         month,
         eco_group,
+        speed: speed_from_headers(&h),
         w_bucket: elo_bucket_with_size(w_elo, cfg.bucket_size),
         b_bucket: elo_bucket_with_size(b_elo, cfg.bucket_size),
     };
@@ -104,14 +105,15 @@ pub fn write_csv(map: &AggMap, out_path: &Path) -> io::Result<()> {
     // counts only
     writeln!(
         f,
-        "month,eco_group,white_bucket,black_bucket,games,white_wins,black_wins,draws"
+        "month,eco_group,speed,white_bucket,black_bucket,games,white_wins,black_wins,draws"
     )?;
     for (k, c) in entries {
         writeln!(
             f,
-            "{},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{},{}",
             k.month,
             k.eco_group,
+            k.speed,
             k.w_bucket,
             k.b_bucket,
             c.games,

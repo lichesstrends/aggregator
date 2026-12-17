@@ -218,6 +218,7 @@ pub async fn bulk_upsert_aggregates(
         ka.month
             .cmp(&kb.month)
             .then_with(|| ka.eco_group.cmp(&kb.eco_group))
+            .then_with(|| ka.speed.cmp(kb.speed))
             .then_with(|| ka.w_bucket.cmp(&kb.w_bucket))
             .then_with(|| ka.b_bucket.cmp(&kb.b_bucket))
     });
@@ -225,7 +226,7 @@ pub async fn bulk_upsert_aggregates(
     match db {
         // SQLite
         Db::Sqlite(pool) => {
-            let max_sqlite_rows = 120usize;
+            let max_sqlite_rows = 110usize;
             let chunk = cfg_chunk_size.min(max_sqlite_rows).max(1);
             vprintln!("db:upsert (sqlite) rows={} chunk={}", rows.len(), chunk);
 
@@ -235,15 +236,15 @@ pub async fn bulk_upsert_aggregates(
             for chunk_rows in rows.chunks(chunk) {
                 let mut sql = String::from(
                     "INSERT INTO aggregates \
-                     (month, eco_group, white_bucket, black_bucket, games, white_wins, black_wins, draws) \
+                    (month, eco_group, speed, white_bucket, black_bucket, games, white_wins, black_wins, draws) \
                      VALUES "
                 );
                 for i in 0..chunk_rows.len() {
                     if i > 0 { sql.push(','); }
-                    sql.push_str("(?,?,?,?,?,?,?,?)");
+                    sql.push_str("(?,?,?,?,?,?,?,?,?)");
                 }
                 sql.push_str(
-                    " ON CONFLICT (month, eco_group, white_bucket, black_bucket) DO UPDATE SET \
+                    " ON CONFLICT (month, eco_group, speed, white_bucket, black_bucket) DO UPDATE SET \
                       games = aggregates.games + excluded.games, \
                       white_wins = aggregates.white_wins + excluded.white_wins, \
                       black_wins = aggregates.black_wins + excluded.black_wins, \
@@ -255,6 +256,7 @@ pub async fn bulk_upsert_aggregates(
                     q = q
                         .bind(&k.month)
                         .bind(&k.eco_group)
+                        .bind(k.speed)
                         .bind(k.w_bucket as i64)
                         .bind(k.b_bucket as i64)
                         .bind(c.games as i64)
@@ -281,11 +283,12 @@ pub async fn bulk_upsert_aggregates(
             for chunk_rows in rows.chunks(chunk) {
                 let mut qb = QueryBuilder::<Postgres>::new(
                     "INSERT INTO aggregates \
-                     (month, eco_group, white_bucket, black_bucket, games, white_wins, black_wins, draws) "
+                    (month, eco_group, speed, white_bucket, black_bucket, games, white_wins, black_wins, draws) "
                 );
                 qb.push_values(chunk_rows, |mut b, (k, c)| {
                     b.push_bind(&k.month)
                         .push_bind(&k.eco_group)
+                        .push_bind(k.speed)
                         .push_bind(k.w_bucket as i32)
                         .push_bind(k.b_bucket as i32)
                         .push_bind(c.games as i64)
@@ -294,7 +297,7 @@ pub async fn bulk_upsert_aggregates(
                         .push_bind(c.draws as i64);
                 });
                 qb.push(
-                    " ON CONFLICT (month, eco_group, white_bucket, black_bucket) DO UPDATE SET \
+                    " ON CONFLICT (month, eco_group, speed, white_bucket, black_bucket) DO UPDATE SET \
                       games = aggregates.games + EXCLUDED.games, \
                       white_wins = aggregates.white_wins + EXCLUDED.white_wins, \
                       black_wins = aggregates.black_wins + EXCLUDED.black_wins, \
@@ -317,11 +320,12 @@ pub async fn bulk_upsert_aggregates(
             for chunk_rows in rows.chunks(chunk) {
                 let mut qb = QueryBuilder::<MySql>::new(
                     "INSERT INTO aggregates \
-                     (month, eco_group, white_bucket, black_bucket, games, white_wins, black_wins, draws) "
+                    (month, eco_group, speed, white_bucket, black_bucket, games, white_wins, black_wins, draws) "
                 );
                 qb.push_values(chunk_rows, |mut b, (k, c)| {
                     b.push_bind(&k.month)
                         .push_bind(&k.eco_group)
+                        .push_bind(k.speed)
                         .push_bind(k.w_bucket as i32)
                         .push_bind(k.b_bucket as i32)
                         .push_bind(c.games as i64)

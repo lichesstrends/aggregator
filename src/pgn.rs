@@ -51,6 +51,26 @@ pub fn result_from_headers(h: &HashMap<String, String>) -> String {
     h.get("Result").cloned().unwrap_or_else(|| "*".to_string())
 }
 
+/// Lichess speed category from the TimeControl header ("300+0", "180+2", "-", "1/86400").
+pub fn speed_from_headers(h: &HashMap<String, String>) -> &'static str {
+    let Some(tc) = h.get("TimeControl") else { return "unknown" };
+    if tc == "-" || tc.contains('/') {
+        return "correspondence";
+    }
+    if let Some((b, i)) = tc.split_once('+') {
+        if let (Ok(base), Ok(inc)) = (b.parse::<u32>(), i.parse::<u32>()) {
+            return match base + 40 * inc {
+                0..=29 => "ultrabullet",
+                30..=179 => "bullet",
+                180..=479 => "blitz",
+                480..=1499 => "rapid",
+                _ => "classical",
+            };
+        }
+    }
+    "unknown"
+}
+
 pub fn parse_elo(s: Option<&String>) -> Option<u16> {
     s.and_then(|x| x.parse::<u16>().ok())
 }
@@ -60,5 +80,46 @@ pub fn elo_bucket_with_size(elo: Option<u16>, size: u16) -> u16 {
     match elo {
         Some(e) if size > 0 => (e / size) * size,
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn speed(tc: Option<&str>) -> &'static str {
+        let mut h = HashMap::new();
+        if let Some(t) = tc {
+            h.insert("TimeControl".to_string(), t.to_string());
+        }
+        speed_from_headers(&h)
+    }
+
+    #[test]
+    fn classifies_speeds() {
+        assert_eq!(speed(Some("15+0")), "ultrabullet");  // 15
+        assert_eq!(speed(Some("29+0")), "ultrabullet");  // 29, top of range
+        assert_eq!(speed(Some("30+0")), "bullet");       // 30, boundary
+        assert_eq!(speed(Some("60+0")), "bullet");
+        assert_eq!(speed(Some("120+1")), "bullet");      // 160
+        assert_eq!(speed(Some("179+0")), "bullet");      // 179, top of range
+        assert_eq!(speed(Some("180+0")), "blitz");       // 180, boundary
+        assert_eq!(speed(Some("180+2")), "blitz");       // 260
+        assert_eq!(speed(Some("479+0")), "blitz");       // 479, top of range
+        assert_eq!(speed(Some("480+0")), "rapid");       // 480, boundary
+        assert_eq!(speed(Some("900+10")), "rapid");      // 1300
+        assert_eq!(speed(Some("1499+0")), "rapid");      // 1499, top of range
+        assert_eq!(speed(Some("1500+0")), "classical");  // 1500, boundary
+        assert_eq!(speed(Some("5400+30")), "classical");
+    }
+
+    #[test]
+    fn handles_odd_inputs() {
+        assert_eq!(speed(Some("-")), "correspondence");
+        assert_eq!(speed(Some("1/86400")), "correspondence");
+        assert_eq!(speed(None), "unknown");
+        assert_eq!(speed(Some("")), "unknown");
+        assert_eq!(speed(Some("abc")), "unknown");
+        assert_eq!(speed(Some("300")), "unknown");       // no increment part
     }
 }
