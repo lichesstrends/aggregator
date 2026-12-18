@@ -168,50 +168,24 @@ pub async fn mark_ingestion_start(
     Ok(())
 }
 
-pub async fn mark_ingestion_finish(
-    db: &Db, hash: &str, games: i64, duration_ms: i64, status: &str, finished_iso: &str
-) -> anyhow::Result<()> {
-    vprintln!("db:mark finish hash={} games={} dur_ms={} status={}", &hash[0..8], games, duration_ms, status);
-    match db {
-        Db::Sqlite(pool) => {
-            sqlx::query(
-                "UPDATE ingestions
-                   SET games = ?, duration_ms = ?, status = ?, finished_at = ?
-                 WHERE hash = ?"
-            )
-            .bind(games).bind(duration_ms).bind(status).bind(finished_iso).bind(hash)
-            .execute(pool).await?;
-        }
-        Db::Postgres(pool) => {
-            sqlx::query(
-                "UPDATE ingestions
-                   SET games = $2, duration_ms = $3, status = $4, finished_at = $5
-                 WHERE hash = $1"
-            )
-            .bind(hash).bind(games).bind(duration_ms).bind(status).bind(finished_iso)
-            .execute(pool).await?;
-        }
-        Db::Mysql(pool) => {
-            sqlx::query(
-                "UPDATE ingestions
-                   SET games = ?, duration_ms = ?, status = ?, finished_at = ?
-                 WHERE hash = ?"
-            )
-            .bind(games).bind(duration_ms).bind(status).bind(finished_iso).bind(hash)
-            .execute(pool).await?;
-        }
-    }
-    Ok(())
-}
-
 /* ---------- Aggregates bulk upsert ---------- */
+/// Written to `ingestions` in the same transaction as the aggregates, so the
+/// counts and the "success" mark are saved together or not at all.
+pub struct IngestionFinish<'a> {
+    pub hash: &'a str,
+    pub games: i64,
+    pub duration_ms: i64,
+    pub status: &'a str,
+    pub finished_iso: &'a str,
+}
 
 pub async fn bulk_upsert_aggregates(
     db: &Db,
     map: &AggMap,
     cfg_chunk_size: usize,
+    fin: &IngestionFinish<'_>,
 ) -> anyhow::Result<()> {
-    if map.is_empty() { return Ok(()); }
+    vprintln!("db:upsert+finish hash={} games={} dur_ms={} status={}", &fin.hash[0..8], fin.games, fin.duration_ms, fin.status);
 
     let mut rows: Vec<_> = map.iter().collect();
     rows.sort_by(|(ka, _), (kb, _)| {
@@ -264,6 +238,13 @@ pub async fn bulk_upsert_aggregates(
                 }
                 q.execute(&mut *tx).await?;
             }
+            sqlx::query(
+                "UPDATE ingestions
+                  SET games = ?, duration_ms = ?, status = ?, finished_at = ?
+                  WHERE hash = ?"
+            )
+            .bind(fin.games).bind(fin.duration_ms).bind(fin.status).bind(fin.finished_iso).bind(fin.hash)
+            .execute(&mut *tx).await?;
             tx.commit().await?;
             vprintln!("db:upsert (sqlite) done in {:.3}s", t0.elapsed().as_secs_f64());
         }
@@ -302,6 +283,14 @@ pub async fn bulk_upsert_aggregates(
                 );
                 qb.build().execute(&mut *tx).await?;
             }
+            
+            sqlx::query(
+                "UPDATE ingestions
+                  SET games = $2, duration_ms = $3, status = $4, finished_at = $5
+                  WHERE hash = $1"
+            )
+            .bind(fin.hash).bind(fin.games).bind(fin.duration_ms).bind(fin.status).bind(fin.finished_iso)
+            .execute(&mut *tx).await?;
             tx.commit().await?;
             vprintln!("db:upsert (postgres) done in {:.3}s", t0.elapsed().as_secs_f64());
         }
@@ -338,6 +327,14 @@ pub async fn bulk_upsert_aggregates(
                 );
                 qb.build().execute(&mut *tx).await?;
             }
+            
+            sqlx::query(
+                "UPDATE ingestions
+                  SET games = ?, duration_ms = ?, status = ?, finished_at = ?
+                  WHERE hash = ?"
+            )
+            .bind(fin.games).bind(fin.duration_ms).bind(fin.status).bind(fin.finished_iso).bind(fin.hash)
+            .execute(&mut *tx).await?;
             tx.commit().await?;
             vprintln!("db:upsert (mysql) done in {:.3}s", t0.elapsed().as_secs_f64());
         }

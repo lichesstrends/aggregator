@@ -76,16 +76,17 @@ async fn main() -> std::io::Result<()> {
                         .await
                         .expect("stream+aggregate failed");
 
-                db::bulk_upsert_aggregates(&dbh, &map, cfg.db_batch_rows)
+                let finish_iso = Utc::now().to_rfc3339();
+                let fin = db::IngestionFinish {
+                    hash: &hash,
+                    games: games as i64,
+                    duration_ms: dur_ms as i64,
+                    status: "success",
+                    finished_iso: &finish_iso,
+                };
+                db::bulk_upsert_aggregates(&dbh, &map, cfg.db_batch_rows, &fin)
                     .await
                     .expect("DB bulk upsert failed");
-
-                let finish_iso = Utc::now().to_rfc3339();
-                db::mark_ingestion_finish(
-                    &dbh, &hash, games as i64, dur_ms as i64, "success", &finish_iso,
-                )
-                .await
-                .expect("mark finish failed");
 
                 eprintln!("{} | hash={} | {:.3}s | games={}", item.month, &hash[0..8], (dur_ms as f64)/1000.0, games);
                 processed += 1;
@@ -151,16 +152,17 @@ async fn main() -> std::io::Result<()> {
                     .await
                     .expect("mark start failed");
 
-                db::bulk_upsert_aggregates(&dbh, &map, cfg.db_batch_rows)
+                let finish_iso = Utc::now().to_rfc3339();
+                let fin = db::IngestionFinish {
+                    hash: &hash,
+                    games: games as i64,
+                    duration_ms: dur_ms as i64,
+                    status: "success",
+                    finished_iso: &finish_iso,
+                };
+                db::bulk_upsert_aggregates(&dbh, &map, cfg.db_batch_rows, &fin)
                     .await
                     .expect("DB bulk upsert failed");
-
-                let finish_iso = Utc::now().to_rfc3339();
-                db::mark_ingestion_finish(
-                    &dbh, &hash, games as i64, dur_ms as i64, "success", &finish_iso,
-                )
-                .await
-                .expect("mark finish failed");
 
                 eprintln!("{} | hash={} | {:.3}s | games={}", file.display(), &hash[0..8], (dur_ms as f64)/1000.0, games);
                 processed += 1;
